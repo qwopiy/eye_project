@@ -35,7 +35,7 @@ public enum FaceAction { MouthOpen, Blink, BrowRaise, Smile, WinkLeft, WinkRight
 /// Pasang di GameObject pemain (sama dengan PlayerMovement). File ini MENGGANTIKAN PlayerInputHandler lama.
 /// </summary>
 [DisallowMultipleComponent]
-public class PlayerInputHandler : MonoBehaviour
+public class PlayerInputHandler_MP : MonoBehaviour
 {
     // ---------------- API untuk PlayerMovement dan skrip lain ----------------
     public event Action JumpPressed;
