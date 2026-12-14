@@ -21,9 +21,9 @@ class CalibrationError(Exception):
 
 @dataclass
 class Calibration:
-    yaw0: float
+    yaw0: float                   # posisi netral sumbu HORIZONTAL (nama 'yaw' dipertahankan; isinya roll jika horiz_axis='roll')
     pitch0: float
-    yaw_sign: int                 # +1/-1 agar  yaw_sign*(yaw-yaw0) > 0  berarti menoleh KIRI pengguna
+    yaw_sign: int                 # +1/-1 agar  yaw_sign*(sudut-yaw0) > 0  berarti KIRI pengguna (menoleh / memiringkan kepala)
     pitch_sign: int               # +1/-1 agar  pitch_sign*(pitch-pitch0) > 0 berarti mendongak (ATAS)
     extent: dict                  # arah -> jangkauan (derajat) yang dicapai pengguna
     on_deg: dict                  # arah -> ambang masuk (derajat)
@@ -31,6 +31,7 @@ class Calibration:
     eye_swap: bool = False
     actions: dict = field(default_factory=dict)   # nama -> {enabled, base, peak, on, off}
     created: str = ""
+    horiz_axis: str = "yaw"       # sumbu kiri/kanan saat kalibrasi ('yaw' atau 'roll'); berkas lama tanpa field ini = yaw
 
     def to_json(self, path):
         with open(path, "w", encoding="utf-8") as f:
@@ -48,6 +49,7 @@ class Calibrator:
         self.samples = {}   # langkah -> list of (yaw, pitch, bs)
 
     def add(self, step, yaw, pitch, bs):
+        """'yaw' = sudut sumbu horizontal yang dipilih (roll atau yaw), lihat features.horizontal_angle."""
         self.samples.setdefault(step, []).append((float(yaw), float(pitch), dict(bs)))
 
     def count(self, step):
@@ -118,7 +120,7 @@ class Calibrator:
 
         cal = Calibration(yaw0=yaw0, pitch0=pitch0, yaw_sign=yaw_sign, pitch_sign=pitch_sign,
                           extent=ext, on_deg=on_deg, off_deg=off_deg, eye_swap=eye_swap, actions=actions,
-                          created=time.strftime("%Y-%m-%d %H:%M:%S"))
+                          created=time.strftime("%Y-%m-%d %H:%M:%S"), horiz_axis=C.HORIZ_AXIS)
         return cal, warnings
 
     def _decide_eye_swap(self, warnings):

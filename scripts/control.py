@@ -5,14 +5,14 @@ Semua kelas di sini murni Python (tanpa kamera/MediaPipe) agar bisa diuji dengan
 import json
 
 import config as C
-from features import compute_signals
+from features import compute_signals, horizontal_angle
 
 
 class HeadClassifier:
     """Sudut kepala (derajat) -> center / left / right / up / down.
 
     Langkah per frame:
-      1. penghalus EMA pada yaw dan pitch
+      1. penghalus EMA pada sudut horizontal (roll/yaw, lihat config.HORIZ_AXIS) dan pitch
       2. selisih terhadap posisi netral hasil kalibrasi, diberi tanda agar kiri/atas positif
       3. tiap arah dinormalisasi: nilai >= 1 berarti melewati ambang masuk pengguna itu sendiri
       4. arah dengan nilai normal terbesar menang (jangkauan kiri/kanan/atas/bawah bisa beda, tetap adil)
@@ -158,7 +158,7 @@ class ControlEngine:
         lost = self.last_face_ms is None or (t_ms - self.last_face_ms) > C.FACE_LOST_MS
 
         if face is not None:
-            label, strength, dy, dp = self.head.update(face.yaw, face.pitch)
+            label, strength, dy, dp = self.head.update(horizontal_angle(face, C.HORIZ_AXIS), face.pitch)
             self._last_strength = strength
             acts = self.actions.update(t_ms, compute_signals(face.bs, self.cal.eye_swap))
             face_ok, yaw_d, pitch_d = True, dy, dp

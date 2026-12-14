@@ -23,12 +23,22 @@ class FaceFrame:
     bs: dict = field(default_factory=dict)   # nama blendshape -> skor 0..1 (hanya BLENDSHAPES_USED)
 
 
+def horizontal_angle(face, axis):
+    """Sudut yang dipakai untuk kiri/kanan: 'roll' (miring kepala) atau 'yaw' (menoleh)."""
+    if axis == "roll":
+        return face.roll
+    if axis == "yaw":
+        return face.yaw
+    raise ValueError(f"HORIZ_AXIS harus 'roll' atau 'yaw', bukan {axis!r}")
+
+
 def head_angles_from_matrix(M):
     """Matriks transformasi wajah 4x4 (kanonik -> kamera) -> (yaw, pitch, roll) dalam derajat.
 
     Kita tidak memakai sudut Euler, tetapi arah 'depan' wajah (kolom ke-3 rotasi) di ruang kamera:
       yaw   = atan2(fx, |fz|)               -> menoleh kiri/kanan
       pitch = atan2(fy, sqrt(fx^2 + fz^2))  -> mendongak/menunduk
+      roll  = atan2(ux, |uy|)               -> memiringkan kepala (u = arah 'atas' wajah)
     Sumbu x kamera = horizontal dan y = vertikal pada konvensi apa pun, sehingga pemisahan yaw/pitch aman.
     TANDA (kiri/kanan, atas/bawah) tidak diasumsikan: ditentukan oleh kalibrasi.
     """

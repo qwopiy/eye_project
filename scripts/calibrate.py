@@ -16,15 +16,20 @@ import numpy as np
 
 import config as C
 from calibration import HEAD_STEPS, Calibrator, CalibrationError
-from features import extract, make_landmarker
+from features import extract, horizontal_angle, make_landmarker
 
 HEAD_PROMPTS = {
     "center": "LIHAT LURUS ke layar (posisi netral), tenang",
-    "left": "TOLEH KEPALA KE KIRI-MU sejauh yang nyaman, tahan",
-    "right": "TOLEH KEPALA KE KANAN-MU sejauh yang nyaman, tahan",
     "up": "DONGAKKAN KEPALA (dagu naik), tahan",
     "down": "TUNDUKKAN KEPALA (dagu turun), tahan",
 }
+if C.HORIZ_AXIS == "roll":
+    HEAD_PROMPTS["center"] = "LIHAT LURUS ke layar, kepala TEGAK (posisi netral), tenang"
+    HEAD_PROMPTS["left"] = "MIRINGKAN KEPALA KE KIRI-MU (telinga kiri ke bahu kiri), tahan"
+    HEAD_PROMPTS["right"] = "MIRINGKAN KEPALA KE KANAN-MU (telinga kanan ke bahu kanan), tahan"
+else:
+    HEAD_PROMPTS["left"] = "TOLEH KEPALA KE KIRI-MU sejauh yang nyaman, tahan"
+    HEAD_PROMPTS["right"] = "TOLEH KEPALA KE KANAN-MU sejauh yang nyaman, tahan"
 
 
 def put(img, text, y, color=(255, 255, 255), scale=0.7, thick=2):
@@ -99,14 +104,15 @@ def main():
                 if view is None:
                     continue
                 if ff is not None:
-                    cal.add(name, ff.yaw, ff.pitch, ff.bs)
+                    cal.add(name, horizontal_angle(ff, C.HORIZ_AXIS), ff.pitch, ff.bs)
                 frac = (time.time() - t0) / C.CAL_RECORD_S
                 put(view, head + "  MEREKAM", 28, (0, 0, 255))
                 put(view, prompt, 58)
                 cv2.rectangle(view, (12, 100), (12 + int(300 * frac), 116), (0, 255, 0), -1)
                 if ff is not None:
                     jaw = ff.bs.get('jawOpen', 0)
-                    put(view, f"yaw {ff.yaw:+.1f}  pitch {ff.pitch:+.1f}  rahang {jaw:.2f}", 450, (200, 255, 200), 0.6, 1)
+                    put(view, f"{C.HORIZ_AXIS} {horizontal_angle(ff, C.HORIZ_AXIS):+.1f}  pitch {ff.pitch:+.1f}  rahang {jaw:.2f}",
+                        450, (200, 255, 200), 0.6, 1)
                 cv2.imshow("kalibrasi", view)
                 if cv2.waitKey(1) & 0xFF == ord("q"):
                     sys.exit("dibatalkan")
@@ -122,8 +128,9 @@ def main():
     result.to_json(args.out)
 
     print(f"\nKalibrasi tersimpan di {args.out}")
-    print(f"posisi netral: yaw {result.yaw0:+.1f}  pitch {result.pitch0:+.1f}  "
-          f"(tanda yaw {result.yaw_sign:+d}, pitch {result.pitch_sign:+d})")
+    print(f"sumbu kiri/kanan: {result.horiz_axis}")
+    print(f"posisi netral: {result.horiz_axis} {result.yaw0:+.1f}  pitch {result.pitch0:+.1f}  "
+          f"(tanda {result.horiz_axis} {result.yaw_sign:+d}, pitch {result.pitch_sign:+d})")
     for d in ("left", "right", "up", "down"):
         print(f"  {d:<6} jangkauan {result.extent[d]:5.1f} deg | masuk >= {result.on_deg[d]:4.1f} "
               f"| keluar < {result.off_deg[d]:4.1f}")

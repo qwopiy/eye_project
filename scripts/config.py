@@ -11,6 +11,12 @@ PROTOCOL_VERSION = 2
 # ---------------- Gerakan kepala (5 kelas, sama seperti sebelumnya) ----------------
 HEAD_CLASSES = ["center", "left", "right", "up", "down"]
 
+# Sumbu yang dipakai untuk KIRI/KANAN:
+#   "roll" = memiringkan kepala (telinga ke bahu)  <- bawaan sekarang
+#   "yaw"  = menoleh (cara lama)
+# Atas/bawah tetap memakai pitch (dongak/tunduk). Ganti nilai ini lalu JALANKAN ULANG calibrate.py.
+HORIZ_AXIS = "roll"
+
 POSE_EMA_ALPHA = 0.60       # penghalus sudut: 1.0 = tanpa penghalus, makin kecil makin halus tapi makin lambat
 HEAD_ON_RATIO = 0.50        # ambang MASUK = 50% dari jangkauan gerak pengguna (hasil kalibrasi)
 HEAD_OFF_RATIO = 0.30       # ambang KELUAR (hysteresis), harus lebih kecil dari ON

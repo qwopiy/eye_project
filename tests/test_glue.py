@@ -14,6 +14,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 sys.path.insert(0, os.path.dirname(__file__))
 import cv2
 import config as C
+C.HORIZ_AXIS = "yaw"   # uji ini memeriksa logika sumbu yaw; sumbu roll diuji di test_roll.py
 import calibrate
 import run_control
 from calibration import Calibration

@@ -9,6 +9,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 import config as C
+C.HORIZ_AXIS = "yaw"   # uji ini memeriksa logika sumbu yaw; sumbu roll diuji di test_roll.py
 from calibration import Calibration, CalibrationError, Calibrator, HEAD_STEPS
 from control import ActionDetector, ControlEngine, HeadClassifier, encode
 from features import FaceFrame, compute_signals, head_angles_from_matrix

@@ -18,7 +18,7 @@ import numpy as np
 import config as C
 from calibration import Calibration
 from control import ControlEngine, encode
-from features import compute_signals, extract, make_landmarker
+from features import compute_signals, extract, horizontal_angle, make_landmarker
 
 
 def main():
@@ -34,6 +34,9 @@ def main():
     args = ap.parse_args()
 
     cal = Calibration.from_json(args.calibration)
+    if cal.horiz_axis != C.HORIZ_AXIS:
+        raise SystemExit(f"Kalibrasi ini dibuat untuk sumbu '{cal.horiz_axis}', tetapi config.HORIZ_AXIS = "
+                         f"'{C.HORIZ_AXIS}'. Jalankan ulang scripts/calibrate.py.")
     engine = ControlEngine(cal)
     landmarker = make_landmarker(args.landmarker, video=True)
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -49,7 +52,7 @@ def main():
     if args.log:
         log_f = open(args.log, "w", newline="", encoding="utf-8")
         log_w = csv.writer(log_f)
-        log_w.writerow(["t_ms", "face", "yaw_raw", "pitch_raw", "dyaw", "dpitch", "label", "conf", "proc_ms"]
+        log_w.writerow(["t_ms", "face", "horiz_raw", "pitch_raw", "dyaw", "dpitch", "label", "conf", "proc_ms"]
                        + [f"sig_{n}" for n in C.ACTION_NAMES] + [f"on_{n}" for n in C.ACTION_NAMES])
 
     last_ts, fps_t, fps_n, fps = -1, time.time(), 0, 0.0
@@ -78,9 +81,9 @@ def main():
             if log_w:
                 sig = compute_signals(face.bs, cal.eye_swap) if face else {n: 0.0 for n in C.ACTION_NAMES}
                 on = {a["name"]: a["on"] for a in msg["actions"]}
-                yaw_raw = f"{face.yaw:.2f}" if face else ""
+                horiz_raw = f"{horizontal_angle(face, C.HORIZ_AXIS):.2f}" if face else ""
                 pitch_raw = f"{face.pitch:.2f}" if face else ""
-                log_w.writerow([ts, int(msg["face"]), yaw_raw, pitch_raw, msg["yaw"], msg["pitch"],
+                log_w.writerow([ts, int(msg["face"]), horiz_raw, pitch_raw, msg["yaw"], msg["pitch"],
                                 msg["label"], msg["conf"], f"{proc_ms:.2f}"]
                                + [f"{sig[n]:.3f}" for n in C.ACTION_NAMES]
                                + [int(on[n]) for n in C.ACTION_NAMES])
@@ -91,7 +94,7 @@ def main():
 
             if args.show:
                 view = frame if args.no_mirror else cv2.flip(frame, 1)
-                head_txt = (f"{msg['label']}  yaw {msg['yaw']:+.0f} pitch {msg['pitch']:+.0f}  "
+                head_txt = (f"{msg['label']}  {C.HORIZ_AXIS} {msg['yaw']:+.0f} pitch {msg['pitch']:+.0f}  "
                             f"{fps:.0f} fps  {proc_ms:.1f} ms")
                 cv2.putText(view, head_txt, (10, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (0, 255, 255), 2)
                 y = 56

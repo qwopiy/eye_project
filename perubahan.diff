@@ -1,0 +1,267 @@
+Common subdirectories: mp_project/scripts/__pycache__ and mp_roll/scripts/__pycache__
+diff -u mp_project/scripts/calibrate.py mp_roll/scripts/calibrate.py
+--- mp_project/scripts/calibrate.py	2026-12-03 20:20:01.621298126 +0700
++++ mp_roll/scripts/calibrate.py	2026-12-14 21:01:58.586564537 +0700
+@@ -16,15 +16,20 @@
+ 
+ import config as C
+ from calibration import HEAD_STEPS, Calibrator, CalibrationError
+-from features import extract, make_landmarker
++from features import extract, horizontal_angle, make_landmarker
+ 
+ HEAD_PROMPTS = {
+     "center": "LIHAT LURUS ke layar (posisi netral), tenang",
+-    "left": "TOLEH KEPALA KE KIRI-MU sejauh yang nyaman, tahan",
+-    "right": "TOLEH KEPALA KE KANAN-MU sejauh yang nyaman, tahan",
+     "up": "DONGAKKAN KEPALA (dagu naik), tahan",
+     "down": "TUNDUKKAN KEPALA (dagu turun), tahan",
+ }
++if C.HORIZ_AXIS == "roll":
++    HEAD_PROMPTS["center"] = "LIHAT LURUS ke layar, kepala TEGAK (posisi netral), tenang"
++    HEAD_PROMPTS["left"] = "MIRINGKAN KEPALA KE KIRI-MU (telinga kiri ke bahu kiri), tahan"
++    HEAD_PROMPTS["right"] = "MIRINGKAN KEPALA KE KANAN-MU (telinga kanan ke bahu kanan), tahan"
++else:
++    HEAD_PROMPTS["left"] = "TOLEH KEPALA KE KIRI-MU sejauh yang nyaman, tahan"
++    HEAD_PROMPTS["right"] = "TOLEH KEPALA KE KANAN-MU sejauh yang nyaman, tahan"
+ 
+ 
+ def put(img, text, y, color=(255, 255, 255), scale=0.7, thick=2):
+@@ -99,14 +104,15 @@
+                 if view is None:
+                     continue
+                 if ff is not None:
+-                    cal.add(name, ff.yaw, ff.pitch, ff.bs)
++                    cal.add(name, horizontal_angle(ff, C.HORIZ_AXIS), ff.pitch, ff.bs)
+                 frac = (time.time() - t0) / C.CAL_RECORD_S
+                 put(view, head + "  MEREKAM", 28, (0, 0, 255))
+                 put(view, prompt, 58)
+                 cv2.rectangle(view, (12, 100), (12 + int(300 * frac), 116), (0, 255, 0), -1)
+                 if ff is not None:
+                     jaw = ff.bs.get('jawOpen', 0)
+-                    put(view, f"yaw {ff.yaw:+.1f}  pitch {ff.pitch:+.1f}  rahang {jaw:.2f}", 450, (200, 255, 200), 0.6, 1)
++                    put(view, f"{C.HORIZ_AXIS} {horizontal_angle(ff, C.HORIZ_AXIS):+.1f}  pitch {ff.pitch:+.1f}  rahang {jaw:.2f}",
++                        450, (200, 255, 200), 0.6, 1)
+                 cv2.imshow("kalibrasi", view)
+                 if cv2.waitKey(1) & 0xFF == ord("q"):
+                     sys.exit("dibatalkan")
+@@ -122,8 +128,9 @@
+     result.to_json(args.out)
+ 
+     print(f"\nKalibrasi tersimpan di {args.out}")
+-    print(f"posisi netral: yaw {result.yaw0:+.1f}  pitch {result.pitch0:+.1f}  "
+-          f"(tanda yaw {result.yaw_sign:+d}, pitch {result.pitch_sign:+d})")
++    print(f"sumbu kiri/kanan: {result.horiz_axis}")
++    print(f"posisi netral: {result.horiz_axis} {result.yaw0:+.1f}  pitch {result.pitch0:+.1f}  "
++          f"(tanda {result.horiz_axis} {result.yaw_sign:+d}, pitch {result.pitch_sign:+d})")
+     for d in ("left", "right", "up", "down"):
+         print(f"  {d:<6} jangkauan {result.extent[d]:5.1f} deg | masuk >= {result.on_deg[d]:4.1f} "
+               f"| keluar < {result.off_deg[d]:4.1f}")
+diff -u mp_project/scripts/calibration.py mp_roll/scripts/calibration.py
+--- mp_project/scripts/calibration.py	2026-12-03 20:20:01.621741458 +0700
++++ mp_roll/scripts/calibration.py	2026-12-14 21:01:58.584931550 +0700
+@@ -21,9 +21,9 @@
+ 
+ @dataclass
+ class Calibration:
+-    yaw0: float
++    yaw0: float                   # posisi netral sumbu HORIZONTAL (nama 'yaw' dipertahankan; isinya roll jika horiz_axis='roll')
+     pitch0: float
+-    yaw_sign: int                 # +1/-1 agar  yaw_sign*(yaw-yaw0) > 0  berarti menoleh KIRI pengguna
++    yaw_sign: int                 # +1/-1 agar  yaw_sign*(sudut-yaw0) > 0  berarti KIRI pengguna (menoleh / memiringkan kepala)
+     pitch_sign: int               # +1/-1 agar  pitch_sign*(pitch-pitch0) > 0 berarti mendongak (ATAS)
+     extent: dict                  # arah -> jangkauan (derajat) yang dicapai pengguna
+     on_deg: dict                  # arah -> ambang masuk (derajat)
+@@ -31,6 +31,7 @@
+     eye_swap: bool = False
+     actions: dict = field(default_factory=dict)   # nama -> {enabled, base, peak, on, off}
+     created: str = ""
++    horiz_axis: str = "yaw"       # sumbu kiri/kanan saat kalibrasi ('yaw' atau 'roll'); berkas lama tanpa field ini = yaw
+ 
+     def to_json(self, path):
+         with open(path, "w", encoding="utf-8") as f:
+@@ -48,6 +49,7 @@
+         self.samples = {}   # langkah -> list of (yaw, pitch, bs)
+ 
+     def add(self, step, yaw, pitch, bs):
++        """'yaw' = sudut sumbu horizontal yang dipilih (roll atau yaw), lihat features.horizontal_angle."""
+         self.samples.setdefault(step, []).append((float(yaw), float(pitch), dict(bs)))
+ 
+     def count(self, step):
+@@ -118,7 +120,7 @@
+ 
+         cal = Calibration(yaw0=yaw0, pitch0=pitch0, yaw_sign=yaw_sign, pitch_sign=pitch_sign,
+                           extent=ext, on_deg=on_deg, off_deg=off_deg, eye_swap=eye_swap, actions=actions,
+-                          created=time.strftime("%Y-%m-%d %H:%M:%S"))
++                          created=time.strftime("%Y-%m-%d %H:%M:%S"), horiz_axis=C.HORIZ_AXIS)
+         return cal, warnings
+ 
+     def _decide_eye_swap(self, warnings):
+diff -u mp_project/scripts/config.py mp_roll/scripts/config.py
+--- mp_project/scripts/config.py	2026-12-03 20:20:01.622171851 +0700
++++ mp_roll/scripts/config.py	2026-12-14 21:01:58.581923404 +0700
+@@ -11,6 +11,12 @@
+ # ---------------- Gerakan kepala (5 kelas, sama seperti sebelumnya) ----------------
+ HEAD_CLASSES = ["center", "left", "right", "up", "down"]
+ 
++# Sumbu yang dipakai untuk KIRI/KANAN:
++#   "roll" = memiringkan kepala (telinga ke bahu)  <- bawaan sekarang
++#   "yaw"  = menoleh (cara lama)
++# Atas/bawah tetap memakai pitch (dongak/tunduk). Ganti nilai ini lalu JALANKAN ULANG calibrate.py.
++HORIZ_AXIS = "roll"
++
+ POSE_EMA_ALPHA = 0.60       # penghalus sudut: 1.0 = tanpa penghalus, makin kecil makin halus tapi makin lambat
+ HEAD_ON_RATIO = 0.50        # ambang MASUK = 50% dari jangkauan gerak pengguna (hasil kalibrasi)
+ HEAD_OFF_RATIO = 0.30       # ambang KELUAR (hysteresis), harus lebih kecil dari ON
+diff -u mp_project/scripts/control.py mp_roll/scripts/control.py
+--- mp_project/scripts/control.py	2026-12-03 20:10:24.149052937 +0700
++++ mp_roll/scripts/control.py	2026-12-14 21:01:58.585560880 +0700
+@@ -5,14 +5,14 @@
+ import json
+ 
+ import config as C
+-from features import compute_signals
++from features import compute_signals, horizontal_angle
+ 
+ 
+ class HeadClassifier:
+     """Sudut kepala (derajat) -> center / left / right / up / down.
+ 
+     Langkah per frame:
+-      1. penghalus EMA pada yaw dan pitch
++      1. penghalus EMA pada sudut horizontal (roll/yaw, lihat config.HORIZ_AXIS) dan pitch
+       2. selisih terhadap posisi netral hasil kalibrasi, diberi tanda agar kiri/atas positif
+       3. tiap arah dinormalisasi: nilai >= 1 berarti melewati ambang masuk pengguna itu sendiri
+       4. arah dengan nilai normal terbesar menang (jangkauan kiri/kanan/atas/bawah bisa beda, tetap adil)
+@@ -158,7 +158,7 @@
+         lost = self.last_face_ms is None or (t_ms - self.last_face_ms) > C.FACE_LOST_MS
+ 
+         if face is not None:
+-            label, strength, dy, dp = self.head.update(face.yaw, face.pitch)
++            label, strength, dy, dp = self.head.update(horizontal_angle(face, C.HORIZ_AXIS), face.pitch)
+             self._last_strength = strength
+             acts = self.actions.update(t_ms, compute_signals(face.bs, self.cal.eye_swap))
+             face_ok, yaw_d, pitch_d = True, dy, dp
+diff -u mp_project/scripts/features.py mp_roll/scripts/features.py
+--- mp_project/scripts/features.py	2026-12-03 20:09:25.832162764 +0700
++++ mp_roll/scripts/features.py	2026-12-14 21:01:58.582441859 +0700
+@@ -23,12 +23,22 @@
+     bs: dict = field(default_factory=dict)   # nama blendshape -> skor 0..1 (hanya BLENDSHAPES_USED)
+ 
+ 
++def horizontal_angle(face, axis):
++    """Sudut yang dipakai untuk kiri/kanan: 'roll' (miring kepala) atau 'yaw' (menoleh)."""
++    if axis == "roll":
++        return face.roll
++    if axis == "yaw":
++        return face.yaw
++    raise ValueError(f"HORIZ_AXIS harus 'roll' atau 'yaw', bukan {axis!r}")
++
++
+ def head_angles_from_matrix(M):
+     """Matriks transformasi wajah 4x4 (kanonik -> kamera) -> (yaw, pitch, roll) dalam derajat.
+ 
+     Kita tidak memakai sudut Euler, tetapi arah 'depan' wajah (kolom ke-3 rotasi) di ruang kamera:
+       yaw   = atan2(fx, |fz|)               -> menoleh kiri/kanan
+       pitch = atan2(fy, sqrt(fx^2 + fz^2))  -> mendongak/menunduk
++      roll  = atan2(ux, |uy|)               -> memiringkan kepala (u = arah 'atas' wajah)
+     Sumbu x kamera = horizontal dan y = vertikal pada konvensi apa pun, sehingga pemisahan yaw/pitch aman.
+     TANDA (kiri/kanan, atas/bawah) tidak diasumsikan: ditentukan oleh kalibrasi.
+     """
+diff -u mp_project/scripts/run_control.py mp_roll/scripts/run_control.py
+--- mp_project/scripts/run_control.py	2026-12-03 20:20:07.992115554 +0700
++++ mp_roll/scripts/run_control.py	2026-12-14 21:01:58.588189836 +0700
+@@ -18,7 +18,7 @@
+ import config as C
+ from calibration import Calibration
+ from control import ControlEngine, encode
+-from features import compute_signals, extract, make_landmarker
++from features import compute_signals, extract, horizontal_angle, make_landmarker
+ 
+ 
+ def main():
+@@ -34,6 +34,9 @@
+     args = ap.parse_args()
+ 
+     cal = Calibration.from_json(args.calibration)
++    if cal.horiz_axis != C.HORIZ_AXIS:
++        raise SystemExit(f"Kalibrasi ini dibuat untuk sumbu '{cal.horiz_axis}', tetapi config.HORIZ_AXIS = "
++                         f"'{C.HORIZ_AXIS}'. Jalankan ulang scripts/calibrate.py.")
+     engine = ControlEngine(cal)
+     landmarker = make_landmarker(args.landmarker, video=True)
+     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+@@ -49,7 +52,7 @@
+     if args.log:
+         log_f = open(args.log, "w", newline="", encoding="utf-8")
+         log_w = csv.writer(log_f)
+-        log_w.writerow(["t_ms", "face", "yaw_raw", "pitch_raw", "dyaw", "dpitch", "label", "conf", "proc_ms"]
++        log_w.writerow(["t_ms", "face", "horiz_raw", "pitch_raw", "dyaw", "dpitch", "label", "conf", "proc_ms"]
+                        + [f"sig_{n}" for n in C.ACTION_NAMES] + [f"on_{n}" for n in C.ACTION_NAMES])
+ 
+     last_ts, fps_t, fps_n, fps = -1, time.time(), 0, 0.0
+@@ -78,9 +81,9 @@
+             if log_w:
+                 sig = compute_signals(face.bs, cal.eye_swap) if face else {n: 0.0 for n in C.ACTION_NAMES}
+                 on = {a["name"]: a["on"] for a in msg["actions"]}
+-                yaw_raw = f"{face.yaw:.2f}" if face else ""
++                horiz_raw = f"{horizontal_angle(face, C.HORIZ_AXIS):.2f}" if face else ""
+                 pitch_raw = f"{face.pitch:.2f}" if face else ""
+-                log_w.writerow([ts, int(msg["face"]), yaw_raw, pitch_raw, msg["yaw"], msg["pitch"],
++                log_w.writerow([ts, int(msg["face"]), horiz_raw, pitch_raw, msg["yaw"], msg["pitch"],
+                                 msg["label"], msg["conf"], f"{proc_ms:.2f}"]
+                                + [f"{sig[n]:.3f}" for n in C.ACTION_NAMES]
+                                + [int(on[n]) for n in C.ACTION_NAMES])
+@@ -91,7 +94,7 @@
+ 
+             if args.show:
+                 view = frame if args.no_mirror else cv2.flip(frame, 1)
+-                head_txt = (f"{msg['label']}  yaw {msg['yaw']:+.0f} pitch {msg['pitch']:+.0f}  "
++                head_txt = (f"{msg['label']}  {C.HORIZ_AXIS} {msg['yaw']:+.0f} pitch {msg['pitch']:+.0f}  "
+                             f"{fps:.0f} fps  {proc_ms:.1f} ms")
+                 cv2.putText(view, head_txt, (10, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (0, 255, 255), 2)
+                 y = 56
+Common subdirectories: mp_project/tests/__pycache__ and mp_roll/tests/__pycache__
+diff -u mp_project/tests/test_e2e.py mp_roll/tests/test_e2e.py
+--- mp_project/tests/test_e2e.py	2026-12-03 20:13:23.543525491 +0700
++++ mp_roll/tests/test_e2e.py	2026-12-14 21:02:20.219609773 +0700
+@@ -9,6 +9,7 @@
+ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
+ sys.path.insert(0, os.path.dirname(__file__))
+ import config as C
++C.HORIZ_AXIS = "yaw"   # uji ini memeriksa logika sumbu yaw; sumbu roll diuji di test_roll.py
+ from control import ControlEngine, encode
+ from features import FaceFrame
+ from test_logic import FakeUser, bs_neutral, run_calibration
+diff -u mp_project/tests/test_glue.py mp_roll/tests/test_glue.py
+--- mp_project/tests/test_glue.py	2026-12-03 20:15:03.565122478 +0700
++++ mp_roll/tests/test_glue.py	2026-12-14 21:02:20.219664392 +0700
+@@ -14,6 +14,7 @@
+ sys.path.insert(0, os.path.dirname(__file__))
+ import cv2
+ import config as C
++C.HORIZ_AXIS = "yaw"   # uji ini memeriksa logika sumbu yaw; sumbu roll diuji di test_roll.py
+ import calibrate
+ import run_control
+ from calibration import Calibration
+diff -u mp_project/tests/test_logic.py mp_roll/tests/test_logic.py
+--- mp_project/tests/test_logic.py	2026-12-03 20:11:49.943066476 +0700
++++ mp_roll/tests/test_logic.py	2026-12-14 21:02:20.219469290 +0700
+@@ -9,6 +9,7 @@
+ 
+ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
+ import config as C
++C.HORIZ_AXIS = "yaw"   # uji ini memeriksa logika sumbu yaw; sumbu roll diuji di test_roll.py
+ from calibration import Calibration, CalibrationError, Calibrator, HEAD_STEPS
+ from control import ActionDetector, ControlEngine, HeadClassifier, encode
+ from features import FaceFrame, compute_signals, head_angles_from_matrix
+Only in mp_roll/tests: test_roll.py
+--- web_project/unity/Assets/StreamingAssets/facecontrol/config.js	2026-12-08 20:02:14.757455501 +0700
++++ web_roll/unity/Assets/StreamingAssets/facecontrol/config.js	2026-12-14 21:02:54.792849504 +0700
+@@ -115,7 +115,7 @@
+     },
+   },
+ };
+-export const DEFAULT_SCHEME = 'turn';
++export const DEFAULT_SCHEME = 'tilt';
+ export const DIRECTIONS = ['left', 'right', 'up', 'down'];   // urutan tetap (dipakai saat seri)
+ // nama aksi game untuk tiap arah (dipakai pada pesan ke pemain)
+ export const DIR_GAME_ACTION = { left: 'jalan kiri', right: 'jalan kanan', up: 'lompat', down: 'serang' };
